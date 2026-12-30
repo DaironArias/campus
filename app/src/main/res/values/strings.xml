@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Campus</string>
+    <string name="nav_today">Hoy</string>
+    <string name="nav_schedule">Horario</string>
+    <string name="nav_notes">Apuntes</string>
+    <string name="nav_subjects">Materias</string>
+    <string name="today_backpack_title">Mochila de hoy</string>
+    <string name="today_timeline_title">Línea de tiempo</string>
+    <string name="schedule_title">Horario</string>
+    <string name="schedule_day">Día</string>
+    <string name="schedule_week">Semana</string>
+    <string name="notes_title">Apuntes puntuales</string>
+    <string name="subjects_title">Materias</string>
+    <string name="cd_notifications">Recordatorios</string>
+    <string name="cd_quick_add">Agregar elemento rápido</string>
+    <string name="cd_add_block">Agregar bloque al horario</string>
+    <string name="cd_add_subject">Agregar materia</string>
+    <string name="cd_has_kit">Esta clase requiere kit</string>
+    <string name="cd_toggle_backpack">Desplegar o contraer mochila</string>
+    <string name="cd_settings">Ajustes y respaldo local</string>
+</resources>
