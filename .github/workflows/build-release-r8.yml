@@ -1,0 +1,130 @@
+name: Build Release (R8)
+
+# Manual trigger ONLY — syncing or pushing from AI Studio will never run this automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_type:
+        description: "Tipo de artefacto Release R8 a compilar"
+        required: true
+        default: "apk"
+        type: choice
+        options:
+          - apk
+          - aab
+          - both
+      run_unit_tests:
+        description: "Ejecutar pruebas unitarias antes de compilar"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-release-r8:
+    name: Build Signed R8 Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        if: ${{ inputs.run_unit_tests }}
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Configure release signing keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No se encontraron secretos RELEASE_KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD. Generando keystore temporal para esta compilación."
+            TEMP_PASS="campus-ephemeral-$(date +%s)"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -storepass "$TEMP_PASS" \
+              -keypass "$TEMP_PASS" \
+              -dname "CN=Campus, OU=Mobile, O=Student, L=Local, S=Local, C=ES"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Release APK (R8)
+        if: ${{ inputs.artifact_type == 'apk' || inputs.artifact_type == 'both' }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Build Release AAB (R8)
+        if: ${{ inputs.artifact_type == 'aab' || inputs.artifact_type == 'both' }}
+        run: ./gradlew :app:bundleRelease --no-daemon
+
+      - name: Write build summary
+        run: |
+          {
+            echo "## Campus — Release R8 Build"
+            echo "- **Tipo de firma:** \`${SIGNING_MODE}\`"
+            if [ "${SIGNING_MODE}" = "ephemeral" ]; then
+              echo "- > Nota: Se usó un keystore temporal porque no hay secretos configurados. Para actualizar futuras versiones sin desinstalar la app, agrega los secretos \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\` y \`KEY_PASSWORD\` (alias \`upload\`) en GitHub."
+            fi
+            if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+              APK_SIZE=$(du -h app/build/outputs/apk/release/app-release.apk | cut -f1)
+              echo "- **APK Release (R8):** \`app-release.apk\` (**${APK_SIZE}**)"
+            fi
+            if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+              AAB_SIZE=$(du -h app/build/outputs/bundle/release/app-release.aab | cut -f1)
+              echo "- **AAB Release (R8):** \`app-release.aab\` (**${AAB_SIZE}**)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release APK artifact
+        if: ${{ inputs.artifact_type == 'apk' || inputs.artifact_type == 'both' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-release-r8-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload Release AAB artifact
+        if: ${{ inputs.artifact_type == 'aab' || inputs.artifact_type == 'both' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-release-r8-aab
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Upload R8 ProGuard mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-release-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
