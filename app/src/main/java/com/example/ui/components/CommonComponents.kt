@@ -43,6 +43,7 @@ import com.example.models.Subject
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardSurface
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -167,13 +168,11 @@ fun TimelineBlockCard(
     }
     val hasKit = !subject?.kitItems.isNullOrEmpty()
 
-    Surface(
+    GlassCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("timeline_block_${block.id}"),
-        shape = RoundedCornerShape(15.dp),
-        color = CardSurface,
-        border = BorderStroke(1.dp, CardBorder)
+        cornerRadius = 15.dp
     ) {
         Row(
             modifier = Modifier

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -43,6 +44,7 @@ import com.example.ui.theme.ActionSubmit
 import com.example.ui.theme.AppBackground
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardSurface
+import com.example.ui.theme.CategoryClass
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -50,7 +52,8 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun QuickAddSheet(
     onDismiss: () -> Unit,
-    onSelectOption: (QuickItemType) -> Unit
+    onSelectOption: (QuickItemType) -> Unit,
+    onCreateGroup: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -132,6 +135,54 @@ fun QuickAddSheet(
                         .weight(1f)
                         .testTag("quick_add_note")
                 )
+            }
+
+            if (onCreateGroup != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CategoryClass.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, CategoryClass.copy(alpha = 0.34f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onCreateGroup)
+                        .testTag("quick_add_new_group")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CategoryClass.copy(alpha = 0.18f))
+                                .border(1.dp, CategoryClass.copy(alpha = 0.40f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CreateNewFolder,
+                                contentDescription = null,
+                                tint = CategoryClass,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = "Nuevo grupo de clase",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Agrupa fotos en lote, PDFs y tareas de una sesión",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,9 +28,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Backpack
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Notifications
@@ -39,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,17 +54,19 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.models.ActionTag
 import com.example.models.BackpackItem
 import com.example.models.ScheduleBlock
 import com.example.state.UniUiState
 import com.example.ui.components.ActionTagPill
 import com.example.ui.components.StatusCounterPill
 import com.example.ui.components.TimelineBlockCard
-import com.example.ui.theme.CardBorder
+import com.example.ui.theme.ActionBring
 import com.example.ui.theme.CardSurface
 import com.example.ui.theme.CategoryClass
 import com.example.ui.theme.CategoryGym
 import com.example.ui.theme.DividerSubtle
+import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -70,6 +76,8 @@ fun TodayScreen(
     uiState: UniUiState,
     onToggleBackpackExpanded: () -> Unit,
     onToggleBackpackItem: (BackpackItem) -> Unit,
+    onAddExtraBackpackClick: () -> Unit,
+    onDeleteCustomBackpackItem: (Long) -> Unit,
     onBlockClick: (ScheduleBlock) -> Unit,
     onNotificationsClick: () -> Unit,
     onGoToSchedule: () -> Unit,
@@ -87,7 +95,7 @@ fun TodayScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = 12.dp,
-                bottom = 96.dp
+                bottom = 108.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -137,7 +145,9 @@ fun TodayScreen(
                     pendingCount = uiState.pendingBackpackCount,
                     isExpanded = uiState.isBackpackExpanded,
                     onToggleExpanded = onToggleBackpackExpanded,
-                    onToggleItem = onToggleBackpackItem
+                    onToggleItem = onToggleBackpackItem,
+                    onAddExtraClick = onAddExtraBackpackClick,
+                    onDeleteCustomItem = onDeleteCustomBackpackItem
                 )
             }
 
@@ -190,13 +200,15 @@ private fun BackpackCard(
     pendingCount: Int,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
-    onToggleItem: (BackpackItem) -> Unit
+    onToggleItem: (BackpackItem) -> Unit,
+    onAddExtraClick: () -> Unit,
+    onDeleteCustomItem: (Long) -> Unit
 ) {
     val badgeText = when {
-        items.isEmpty() -> "Sin kit hoy"
+        items.isEmpty() -> "Sin kit"
         pendingCount == 0 -> "Todo listo"
-        pendingCount == 1 -> "1 pendiente"
-        else -> "$pendingCount pendientes"
+        pendingCount == 1 -> "1 pend."
+        else -> "$pendingCount pend."
     }
     val badgeColor = when {
         items.isEmpty() -> TextSecondary
@@ -204,20 +216,18 @@ private fun BackpackCard(
         else -> CategoryClass
     }
 
-    Surface(
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("backpack_card"),
-        shape = RoundedCornerShape(16.dp),
-        color = CardSurface,
-        border = BorderStroke(1.dp, CardBorder)
+        cornerRadius = 16.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
                     .testTag("backpack_header_toggle"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -227,18 +237,51 @@ private fun BackpackCard(
                     tint = TextSecondary,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.today_backpack_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
                 StatusCounterPill(
                     text = badgeText,
                     accentColor = badgeColor
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = CategoryClass.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, CategoryClass.copy(alpha = 0.34f)),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clickable(onClick = onAddExtraClick)
+                        .testTag("backpack_add_extra_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = CategoryClass,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Extra",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = CategoryClass
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(2.dp))
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     contentDescription = stringResource(R.string.cd_toggle_backpack),
@@ -260,7 +303,7 @@ private fun BackpackCard(
                     HorizontalDivider(color = DividerSubtle, thickness = 1.dp)
                     if (items.isEmpty()) {
                         Text(
-                            text = "No tienes materiales pre-clase programados para hoy. Agrega un kit en Materias para verlo aquí.",
+                            text = "No tienes materiales pre-clase programados para hoy. Agrega un kit en Materias o añade algo solo para hoy.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
@@ -274,10 +317,37 @@ private fun BackpackCard(
                             items.forEach { item ->
                                 BackpackChecklistRow(
                                     item = item,
-                                    onToggle = { onToggleItem(item) }
+                                    onToggle = { onToggleItem(item) },
+                                    onDeleteCustom = item.customBackpackItemId?.let { customId ->
+                                        { onDeleteCustomItem(customId) }
+                                    }
                                 )
                             }
                         }
+                    }
+
+                    HorizontalDivider(color = DividerSubtle.copy(alpha = 0.7f), thickness = 1.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = onAddExtraClick)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("backpack_add_extra_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Añadir algo solo para hoy...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
                     }
                 }
             }
@@ -288,13 +358,19 @@ private fun BackpackCard(
 @Composable
 private fun BackpackChecklistRow(
     item: BackpackItem,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    onDeleteCustom: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(
+                start = 16.dp,
+                end = if (onDeleteCustom != null) 4.dp else 16.dp,
+                top = if (onDeleteCustom != null) 4.dp else 10.dp,
+                bottom = if (onDeleteCustom != null) 4.dp else 10.dp
+            )
             .testTag("backpack_item_${item.key}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -324,27 +400,78 @@ private fun BackpackChecklistRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        val displayLabel = if (!item.subjectName.isNullOrBlank()) {
-            "${item.label} (${item.subjectName})"
-        } else {
-            item.label
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            val displayLabel = if (!item.isOnlyToday && !item.subjectName.isNullOrBlank()) {
+                "${item.label} (${item.subjectName})"
+            } else {
+                item.label
+            }
+            Text(
+                text = displayLabel,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (item.isChecked) FontWeight.Normal else FontWeight.Medium,
+                    textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                ),
+                color = if (item.isChecked) TextMuted else TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.isOnlyToday && !item.subtitle.isNullOrBlank()) {
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        Text(
-            text = displayLabel,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontWeight = if (item.isChecked) FontWeight.Normal else FontWeight.Medium,
-                textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
-            ),
-            color = if (item.isChecked) TextMuted else TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-
-        if (item.actionTag != null) {
+        if (item.isOnlyToday) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(ActionBring.copy(alpha = 0.16f))
+                        .border(1.dp, ActionBring.copy(alpha = 0.34f), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "Solo hoy",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = ActionBring
+                    )
+                }
+                if (item.actionTag == ActionTag.PRINT) {
+                    ActionTagPill(tag = ActionTag.PRINT)
+                }
+            }
+        } else if (item.actionTag != null) {
             Spacer(modifier = Modifier.width(8.dp))
             ActionTagPill(tag = item.actionTag)
+        }
+
+        if (onDeleteCustom != null) {
+            IconButton(
+                onClick = onDeleteCustom,
+                modifier = Modifier.testTag("backpack_delete_custom_${item.customBackpackItemId}")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Quitar elemento de hoy",
+                    tint = TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -353,12 +480,7 @@ private fun BackpackChecklistRow(
 private fun EmptyTodayTimelineCard(
     onGoToSchedule: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = CardSurface,
-        border = BorderStroke(1.dp, CardBorder)
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

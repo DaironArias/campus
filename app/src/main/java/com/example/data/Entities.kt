@@ -1,10 +1,13 @@
 package com.example.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.models.ActionTag
+import com.example.models.CustomBackpackItem
+import com.example.models.NoteGroup
 import com.example.models.QuickItem
 import com.example.models.QuickItemType
 import com.example.models.Reminder
@@ -19,7 +22,12 @@ data class SubjectEntity(
     val name: String,
     val colorHex: Long,
     val room: String,
-    val kitItems: List<String>
+    val kitItems: List<String>,
+    @ColumnInfo(defaultValue = "") val courseCode: String = "",
+    @ColumnInfo(defaultValue = "") val groupLabel: String = "",
+    @ColumnInfo(defaultValue = "") val professorName: String = "",
+    @ColumnInfo(defaultValue = "") val professorContact: String = "",
+    @ColumnInfo(defaultValue = "") val credits: String = ""
 )
 
 @Entity(
@@ -57,11 +65,12 @@ data class ScheduleBlockEntity(
             onDelete = ForeignKey.SET_NULL
         )
     ],
-    indices = [Index("subjectId")]
+    indices = [Index("subjectId"), Index("groupId")]
 )
 data class QuickItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val subjectId: Long?,
+    val groupId: Long? = null,
     val type: QuickItemType,
     val title: String,
     val actionTag: ActionTag,
@@ -72,6 +81,26 @@ data class QuickItemEntity(
     val notes: String,
     val isCompleted: Boolean,
     val dueDateIso: String?,
+    val createdAtMillis: Long
+)
+
+@Entity(
+    tableName = "note_groups",
+    foreignKeys = [
+        ForeignKey(
+            entity = SubjectEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["subjectId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("subjectId"), Index("sessionDateIso")]
+)
+data class NoteGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val subjectId: Long? = null,
+    val sessionDateIso: String,
     val createdAtMillis: Long
 )
 
@@ -118,12 +147,40 @@ data class DailyKitCheckEntity(
     val isChecked: Boolean
 )
 
+@Entity(
+    tableName = "custom_backpack_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = ScheduleBlockEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["linkedBlockId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("dateIso"), Index("linkedBlockId")]
+)
+data class CustomBackpackItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val label: String,
+    val dateIso: String,
+    val linkedBlockId: Long? = null,
+    val linkedSubjectName: String? = null,
+    val actionTag: ActionTag = ActionTag.BRING,
+    val isChecked: Boolean = false,
+    val createdAtMillis: Long
+)
+
 fun SubjectEntity.toModel() = Subject(
     id = id,
     name = name,
     colorHex = colorHex,
     room = room,
-    kitItems = kitItems
+    kitItems = kitItems,
+    courseCode = courseCode,
+    groupLabel = groupLabel,
+    professorName = professorName,
+    professorContact = professorContact,
+    credits = credits
 )
 
 fun Subject.toEntity() = SubjectEntity(
@@ -131,7 +188,12 @@ fun Subject.toEntity() = SubjectEntity(
     name = name,
     colorHex = colorHex,
     room = room,
-    kitItems = kitItems
+    kitItems = kitItems,
+    courseCode = courseCode,
+    groupLabel = groupLabel,
+    professorName = professorName,
+    professorContact = professorContact,
+    credits = credits
 )
 
 fun ScheduleBlockEntity.toModel() = ScheduleBlock(
@@ -163,6 +225,7 @@ fun ScheduleBlock.toEntity() = ScheduleBlockEntity(
 fun QuickItemEntity.toModel() = QuickItem(
     id = id,
     subjectId = subjectId,
+    groupId = groupId,
     type = type,
     title = title,
     actionTag = actionTag,
@@ -178,6 +241,7 @@ fun QuickItemEntity.toModel() = QuickItem(
 fun QuickItem.toEntity() = QuickItemEntity(
     id = id,
     subjectId = subjectId,
+    groupId = groupId,
     type = type,
     title = title,
     actionTag = actionTag,
@@ -187,6 +251,22 @@ fun QuickItem.toEntity() = QuickItemEntity(
     notes = notes,
     isCompleted = isCompleted,
     dueDateIso = dueDateIso,
+    createdAtMillis = createdAtMillis
+)
+
+fun NoteGroupEntity.toModel() = NoteGroup(
+    id = id,
+    title = title,
+    subjectId = subjectId,
+    sessionDateIso = sessionDateIso,
+    createdAtMillis = createdAtMillis
+)
+
+fun NoteGroup.toEntity() = NoteGroupEntity(
+    id = id,
+    title = title,
+    subjectId = subjectId,
+    sessionDateIso = sessionDateIso,
     createdAtMillis = createdAtMillis
 )
 
@@ -218,4 +298,26 @@ fun Reminder.toEntity() = ReminderEntity(
     isRecurringWeekly = isRecurringWeekly,
     dayOfWeek = dayOfWeek,
     minutesOfDay = minutesOfDay
+)
+
+fun CustomBackpackItemEntity.toModel() = CustomBackpackItem(
+    id = id,
+    label = label,
+    dateIso = dateIso,
+    linkedBlockId = linkedBlockId,
+    linkedSubjectName = linkedSubjectName,
+    actionTag = actionTag,
+    isChecked = isChecked,
+    createdAtMillis = createdAtMillis
+)
+
+fun CustomBackpackItem.toEntity() = CustomBackpackItemEntity(
+    id = id,
+    label = label,
+    dateIso = dateIso,
+    linkedBlockId = linkedBlockId,
+    linkedSubjectName = linkedSubjectName,
+    actionTag = actionTag,
+    isChecked = isChecked,
+    createdAtMillis = createdAtMillis
 )

@@ -50,6 +50,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,30 +100,46 @@ fun QuickItemDetailViewer(
     todayIso: String,
     fileStorage: LocalFileStorage,
     onDismiss: () -> Unit,
-    onToggleCompleted: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onFeedbackMessage: (String) -> Unit
+    onToggleCompleted: (QuickItem) -> Unit,
+    onEdit: (QuickItem) -> Unit,
+    onDelete: (QuickItem) -> Unit,
+    onFeedbackMessage: (String) -> Unit,
+    photoGalleryItems: List<QuickItem> = emptyList(),
+    subjectsById: Map<Long, Subject> = emptyMap()
 ) {
     val context = LocalContext.current
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteItem by remember { mutableStateOf<QuickItem?>(null) }
 
     val hasValidPhoto = item.type == QuickItemType.PHOTO &&
         !item.localFilePath.isNullOrBlank() &&
         File(item.localFilePath).exists()
 
     if (hasValidPhoto) {
+        val gallery = remember(item.id, photoGalleryItems) {
+            val validGallery = photoGalleryItems.filter {
+                it.type == QuickItemType.PHOTO &&
+                    !it.localFilePath.isNullOrBlank() &&
+                    File(it.localFilePath).exists()
+            }
+            if (validGallery.any { it.id == item.id }) {
+                validGallery
+            } else {
+                listOf(item)
+            }
+        }
         FullScreenPhotoDetailDialog(
-            item = item,
-            subject = subject,
+            initialItem = item,
+            galleryItems = gallery,
+            subjectsById = subjectsById,
+            fallbackSubject = subject,
             todayIso = todayIso,
             onDismiss = onDismiss,
             onToggleCompleted = onToggleCompleted,
-            onShare = {
-                shareLocalFile(context, fileStorage, item, onFeedbackMessage)
+            onShare = { target ->
+                shareLocalFile(context, fileStorage, target, onFeedbackMessage)
             },
             onEdit = onEdit,
-            onRequestDelete = { showDeleteConfirm = true }
+            onRequestDelete = { target -> pendingDeleteItem = target }
         )
     } else {
         QuickItemDetailSheet(
@@ -128,26 +147,27 @@ fun QuickItemDetailViewer(
             subject = subject,
             todayIso = todayIso,
             onDismiss = onDismiss,
-            onToggleCompleted = onToggleCompleted,
+            onToggleCompleted = { onToggleCompleted(item) },
             onOpenFile = {
                 openLocalFile(context, fileStorage, item, onFeedbackMessage)
             },
             onShareFile = {
                 shareLocalFile(context, fileStorage, item, onFeedbackMessage)
             },
-            onEdit = onEdit,
-            onRequestDelete = { showDeleteConfirm = true }
+            onEdit = { onEdit(item) },
+            onRequestDelete = { pendingDeleteItem = item }
         )
     }
 
-    if (showDeleteConfirm) {
+    val deleteTarget = pendingDeleteItem
+    if (deleteTarget != null) {
         ConfirmDeleteDialog(
             title = "Eliminar apunte",
-            message = "¿Seguro que deseas eliminar \"${item.title}\"? Si tiene un archivo o foto local, también se borrará del teléfono.",
-            onDismiss = { showDeleteConfirm = false },
+            message = "¿Seguro que deseas eliminar \"${deleteTarget.title}\"? Si tiene un archivo o foto local, también se borrará del teléfono.",
+            onDismiss = { pendingDeleteItem = null },
             onConfirm = {
-                showDeleteConfirm = false
-                onDelete()
+                pendingDeleteItem = null
+                onDelete(deleteTarget)
             }
         )
     }
@@ -155,30 +175,33 @@ fun QuickItemDetailViewer(
 
 @Composable
 private fun FullScreenPhotoDetailDialog(
-    item: QuickItem,
-    subject: Subject?,
+    initialItem: QuickItem,
+    galleryItems: List<QuickItem>,
+    subjectsById: Map<Long, Subject>,
+    fallbackSubject: Subject?,
     todayIso: String,
     onDismiss: () -> Unit,
-    onToggleCompleted: () -> Unit,
-    onShare: () -> Unit,
-    onEdit: () -> Unit,
-    onRequestDelete: () -> Unit
+    onToggleCompleted: (QuickItem) -> Unit,
+    onShare: (QuickItem) -> Unit,
+    onEdit: (QuickItem) -> Unit,
+    onRequestDelete: (QuickItem) -> Unit
 ) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
-        val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
-        scale = nextScale
-        offset = if (nextScale > 1f) {
-            Offset(
-                x = (offset.x + panChange.x).coerceIn(-600f, 600f),
-                y = (offset.y + panChange.y).coerceIn(-800f, 800f)
-            )
-        } else {
-            Offset.Zero
-        }
+    val safeGallery = galleryItems.ifEmpty { listOf(initialItem) }
+    val initialPage = remember(initialItem.id) {
+        safeGallery.indexOfFirst { it.id == initialItem.id }.coerceAtLeast(0)
     }
+    val pagerState = rememberPagerState(
+        initialPage = initialPage.coerceIn(0, (safeGallery.size - 1).coerceAtLeast(0)),
+        pageCount = { safeGallery.size }
+    )
+    var isCurrentPageZoomed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        isCurrentPageZoomed = false
+    }
+
+    val activeItem = safeGallery.getOrElse(pagerState.currentPage) { initialItem }
+    val activeSubject = activeItem.subjectId?.let { subjectsById[it] } ?: fallbackSubject
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -192,37 +215,23 @@ private fun FullScreenPhotoDetailDialog(
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            // Zoomable image canvas
-            Box(
+            // Swipeable & Zoomable gallery pager
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !isCurrentPageZoomed,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.1f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.4f
-                                }
-                            }
-                        )
-                    }
-                    .transformable(state = transformableState),
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = File(item.localFilePath.orEmpty()),
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
+                    .testTag("photo_viewer_pager")
+            ) { pageIndex ->
+                val pageItem = safeGallery[pageIndex]
+                ZoomablePhotoPage(
+                    item = pageItem,
+                    isActivePage = pagerState.currentPage == pageIndex,
+                    onZoomChanged = { zoomed ->
+                        if (pagerState.currentPage == pageIndex) {
+                            isCurrentPageZoomed = zoomed
                         }
+                    }
                 )
             }
 
@@ -248,9 +257,27 @@ private fun FullScreenPhotoDetailDialog(
                     )
                 }
 
+                if (safeGallery.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = CardSurfaceElevated.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier.testTag("photo_viewer_counter")
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${safeGallery.size}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = onShare,
+                        onClick = { onShare(activeItem) },
                         modifier = Modifier.testTag("photo_viewer_share")
                     ) {
                         Icon(
@@ -260,7 +287,7 @@ private fun FullScreenPhotoDetailDialog(
                         )
                     }
                     IconButton(
-                        onClick = onEdit,
+                        onClick = { onEdit(activeItem) },
                         modifier = Modifier.testTag("photo_viewer_edit")
                     ) {
                         Icon(
@@ -270,7 +297,7 @@ private fun FullScreenPhotoDetailDialog(
                         )
                     }
                     IconButton(
-                        onClick = onRequestDelete,
+                        onClick = { onRequestDelete(activeItem) },
                         modifier = Modifier.testTag("photo_viewer_delete")
                     ) {
                         Icon(
@@ -302,7 +329,7 @@ private fun FullScreenPhotoDetailDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = item.title,
+                            text = activeItem.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary,
                             maxLines = 2,
@@ -312,7 +339,7 @@ private fun FullScreenPhotoDetailDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (subject != null) {
+                            if (activeSubject != null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -321,19 +348,19 @@ private fun FullScreenPhotoDetailDialog(
                                         modifier = Modifier
                                             .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(Color(subject.colorHex))
+                                            .background(Color(activeSubject.colorHex))
                                     )
                                     Text(
-                                        text = subject.name,
+                                        text = activeSubject.name,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
                                 }
                             }
-                            ActionTagPill(tag = item.actionTag)
-                            if (!item.dueDateIso.isNullOrBlank()) {
+                            ActionTagPill(tag = activeItem.actionTag)
+                            if (!activeItem.dueDateIso.isNullOrBlank()) {
                                 Text(
-                                    text = DateTimeHelper.formatRelativeDueDate(item.dueDateIso, todayIso),
+                                    text = DateTimeHelper.formatRelativeDueDate(activeItem.dueDateIso, todayIso),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -345,13 +372,13 @@ private fun FullScreenPhotoDetailDialog(
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (item.isCompleted) CategoryGym.copy(alpha = 0.22f) else CardSurfaceElevated,
+                        color = if (activeItem.isCompleted) CategoryGym.copy(alpha = 0.22f) else CardSurfaceElevated,
                         border = BorderStroke(
                             1.dp,
-                            if (item.isCompleted) CategoryGym else CardBorder
+                            if (activeItem.isCompleted) CategoryGym else CardBorder
                         ),
                         modifier = Modifier
-                            .clickable(onClick = onToggleCompleted)
+                            .clickable { onToggleCompleted(activeItem) }
                             .testTag("photo_viewer_toggle_complete")
                     ) {
                         Row(
@@ -362,33 +389,107 @@ private fun FullScreenPhotoDetailDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
-                                tint = if (item.isCompleted) CategoryGym else TextPrimary,
+                                tint = if (activeItem.isCompleted) CategoryGym else TextPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (item.isCompleted) "Listo" else "Completar",
+                                text = if (activeItem.isCompleted) "Listo" else "Completar",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (item.isCompleted) CategoryGym else TextPrimary
+                                color = if (activeItem.isCompleted) CategoryGym else TextPrimary
                             )
                         }
                     }
                 }
 
-                if (item.notes.isNotBlank()) {
+                if (activeItem.notes.isNotBlank()) {
                     Text(
-                        text = item.notes,
+                        text = activeItem.notes,
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
                 }
 
                 Text(
-                    text = "Pellizca o haz doble toque para acercar",
+                    text = if (safeGallery.size > 1) {
+                        "Desliza para ver más fotos · Pellizca o haz doble toque para acercar"
+                    } else {
+                        "Pellizca o haz doble toque para acercar"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ZoomablePhotoPage(
+    item: QuickItem,
+    isActivePage: Boolean,
+    onZoomChanged: (Boolean) -> Unit
+) {
+    var scale by remember(item.id) { mutableFloatStateOf(1f) }
+    var offset by remember(item.id) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage && (scale != 1f || offset != Offset.Zero)) {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
+
+    LaunchedEffect(scale) {
+        onZoomChanged(scale > 1.05f)
+    }
+
+    val transformableState = rememberTransformableState { zoomChange, panChange, _ ->
+        val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+        scale = nextScale
+        offset = if (nextScale > 1.05f) {
+            Offset(
+                x = (offset.x + panChange.x).coerceIn(-650f, 650f),
+                y = (offset.y + panChange.y).coerceIn(-850f, 850f)
+            )
+        } else {
+            Offset.Zero
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(item.id) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.1f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.4f
+                        }
+                    }
+                )
+            }
+            .transformable(
+                state = transformableState,
+                canPan = { scale > 1.05f }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        AsyncImage(
+            model = File(item.localFilePath.orEmpty()),
+            contentDescription = item.title,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+        )
     }
 }
 

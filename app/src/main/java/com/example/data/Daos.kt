@@ -75,14 +75,26 @@ interface QuickItemDao {
     @Query("SELECT * FROM quick_items WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): QuickItemEntity?
 
+    @Query("SELECT * FROM quick_items WHERE groupId = :groupId ORDER BY createdAtMillis DESC")
+    suspend fun getByGroupId(groupId: Long): List<QuickItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: QuickItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<QuickItemEntity>): List<Long>
 
     @Update
     suspend fun update(item: QuickItemEntity)
 
     @Query("UPDATE quick_items SET isCompleted = :isCompleted WHERE id = :id")
     suspend fun setCompleted(id: Long, isCompleted: Boolean)
+
+    @Query("UPDATE quick_items SET groupId = NULL WHERE groupId = :groupId")
+    suspend fun clearGroupId(groupId: Long)
+
+    @Query("DELETE FROM quick_items WHERE groupId = :groupId")
+    suspend fun deleteByGroupId(groupId: Long)
 
     @Query("DELETE FROM quick_items WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -107,6 +119,9 @@ interface ReminderDao {
 
     @Query("SELECT * FROM reminders WHERE linkedQuickItemId = :quickItemId")
     suspend fun getByQuickItemId(quickItemId: Long): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE linkedQuickItemId IN (:quickItemIds)")
+    suspend fun getByQuickItemIds(quickItemIds: List<Long>): List<ReminderEntity>
 
     @Query("SELECT * FROM reminders WHERE linkedBlockId = :blockId")
     suspend fun getByBlockId(blockId: Long): List<ReminderEntity>
@@ -151,5 +166,50 @@ interface DailyKitCheckDao {
     suspend fun upsert(check: DailyKitCheckEntity)
 
     @Query("DELETE FROM daily_kit_checks")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CustomBackpackItemDao {
+    @Query("SELECT * FROM custom_backpack_items WHERE dateIso = :dateIso ORDER BY createdAtMillis ASC")
+    fun observeForDate(dateIso: String): Flow<List<CustomBackpackItemEntity>>
+
+    @Query("SELECT * FROM custom_backpack_items ORDER BY id ASC")
+    suspend fun getAllOnce(): List<CustomBackpackItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: CustomBackpackItemEntity): Long
+
+    @Query("UPDATE custom_backpack_items SET isChecked = :isChecked WHERE id = :id")
+    suspend fun setChecked(id: Long, isChecked: Boolean)
+
+    @Query("DELETE FROM custom_backpack_items WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM custom_backpack_items")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface NoteGroupDao {
+    @Query("SELECT * FROM note_groups ORDER BY sessionDateIso DESC, createdAtMillis DESC")
+    fun observeAll(): Flow<List<NoteGroupEntity>>
+
+    @Query("SELECT * FROM note_groups ORDER BY id ASC")
+    suspend fun getAllOnce(): List<NoteGroupEntity>
+
+    @Query("SELECT * FROM note_groups WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): NoteGroupEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(group: NoteGroupEntity): Long
+
+    @Update
+    suspend fun update(group: NoteGroupEntity)
+
+    @Query("DELETE FROM note_groups WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM note_groups")
     suspend fun deleteAll()
 }
