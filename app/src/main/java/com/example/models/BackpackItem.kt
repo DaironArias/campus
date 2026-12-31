@@ -8,9 +8,23 @@ data class BackpackItem(
     val key: String,
     val label: String,
     val subjectName: String? = null,
+    val subtitle: String? = null,
     val actionTag: ActionTag? = null,
     val isChecked: Boolean = false,
-    val quickItemId: Long? = null
+    val quickItemId: Long? = null,
+    val customBackpackItemId: Long? = null,
+    val isOnlyToday: Boolean = false
+)
+
+data class CustomBackpackItem(
+    val id: Long = 0L,
+    val label: String,
+    val dateIso: String,
+    val linkedBlockId: Long? = null,
+    val linkedSubjectName: String? = null,
+    val actionTag: ActionTag = ActionTag.BRING,
+    val isChecked: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
 
 data class CurrentDateInfo(
@@ -21,6 +35,7 @@ data class CurrentDateInfo(
 
 object DateTimeHelper {
     val dayLetters = listOf("L", "M", "X", "J", "V", "S", "D")
+    val dayNamesShort = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
     val dayNamesFull = listOf(
         "Lunes",
         "Martes",

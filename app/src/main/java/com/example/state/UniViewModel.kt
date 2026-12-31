@@ -6,11 +6,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.BackupSummary
 import com.example.data.LocalBackupManager
+import com.example.data.StoredFileResult
 import com.example.data.UniRepository
 import com.example.models.ActionTag
 import com.example.models.BackpackItem
 import com.example.models.CurrentDateInfo
+import com.example.models.CustomBackpackItem
 import com.example.models.DateTimeHelper
+import com.example.models.NoteGroup
 import com.example.models.QuickItem
 import com.example.models.Reminder
 import com.example.models.ScheduleBlock
@@ -37,26 +40,36 @@ class UniViewModel(
     private val _isBackpackExpanded = MutableStateFlow(true)
     private val _scheduleMode = MutableStateFlow(ScheduleViewMode.DAY)
     private val _selectedDayOfWeek = MutableStateFlow(_currentDate.value.dayOfWeek)
+    private val _notesViewMode = MutableStateFlow(NotesViewMode.GROUPS)
     private val _notesFilter = MutableStateFlow(NotesFilter.ALL)
     private val _notesSubjectId = MutableStateFlow<Long?>(null)
     private val _showCompletedNotes = MutableStateFlow(false)
+
+    private data class NotesControls(
+        val viewMode: NotesViewMode,
+        val filter: NotesFilter,
+        val subjectId: Long?,
+        val showCompleted: Boolean
+    )
 
     private data class UiControls(
         val currentDate: CurrentDateInfo,
         val isBackpackExpanded: Boolean,
         val scheduleMode: ScheduleViewMode,
         val selectedDayOfWeek: Int,
+        val notesViewMode: NotesViewMode,
         val notesFilter: NotesFilter,
         val notesSubjectId: Long?,
         val showCompletedNotes: Boolean
     )
 
     private val notesControlsFlow = combine(
+        _notesViewMode,
         _notesFilter,
         _notesSubjectId,
         _showCompletedNotes
-    ) { filter, subjectId, showCompleted ->
-        Triple(filter, subjectId, showCompleted)
+    ) { viewMode, filter, subjectId, showCompleted ->
+        NotesControls(viewMode, filter, subjectId, showCompleted)
     }
 
     private val controlsFlow = combine(
@@ -65,15 +78,16 @@ class UniViewModel(
         _scheduleMode,
         _selectedDayOfWeek,
         notesControlsFlow
-    ) { currentDate, expanded, mode, dayOfWeek, (notesFilter, notesSubjectId, showCompleted) ->
+    ) { currentDate, expanded, mode, dayOfWeek, notes ->
         UiControls(
             currentDate = currentDate,
             isBackpackExpanded = expanded,
             scheduleMode = mode,
             selectedDayOfWeek = dayOfWeek,
-            notesFilter = notesFilter,
-            notesSubjectId = notesSubjectId,
-            showCompletedNotes = showCompleted
+            notesViewMode = notes.viewMode,
+            notesFilter = notes.filter,
+            notesSubjectId = notes.subjectId,
+            showCompletedNotes = notes.showCompleted
         )
     }
 
@@ -81,10 +95,30 @@ class UniViewModel(
         repository.observeKitChecks(date.iso)
     }
 
+    private val customBackpackFlow = _currentDate.flatMapLatest { date ->
+        repository.observeCustomBackpackItems(date.iso)
+    }
+
+    private val dailyBackpackInputsFlow = combine(
+        kitChecksFlow,
+        customBackpackFlow
+    ) { checks, customItems ->
+        checks to customItems
+    }
+
+    private val notesRepoFlow = combine(
+        repository.noteGroups,
+        repository.quickItems
+    ) { groups, items ->
+        groups to items
+    }
+
     private data class RepoSnapshot(
         val subjects: List<Subject>,
         val blocks: List<ScheduleBlock>,
         val kitChecks: Map<String, Boolean>,
+        val customBackpackItems: List<CustomBackpackItem>,
+        val noteGroups: List<NoteGroup>,
         val quickItems: List<QuickItem>,
         val reminders: List<Reminder>
     )
@@ -92,11 +126,11 @@ class UniViewModel(
     private val repoFlow = combine(
         repository.subjects,
         repository.scheduleBlocks,
-        kitChecksFlow,
-        repository.quickItems,
+        dailyBackpackInputsFlow,
+        notesRepoFlow,
         repository.reminders
-    ) { subjects, blocks, checks, quickItems, reminders ->
-        RepoSnapshot(subjects, blocks, checks, quickItems, reminders)
+    ) { subjects, blocks, (checks, customItems), (noteGroups, quickItems), reminders ->
+        RepoSnapshot(subjects, blocks, checks, customItems, noteGroups, quickItems, reminders)
     }
 
     val uiState: StateFlow<UniUiState> = combine(repoFlow, controlsFlow) { repo, controls ->
@@ -136,6 +170,7 @@ class UniViewModel(
             todayBlocks = todayBlocks,
             subjectsById = subjectsById,
             kitChecks = repo.kitChecks,
+            customItems = repo.customBackpackItems,
             quickItems = repo.quickItems,
             currentTodayIso = currentDate.iso,
             tomorrowIso = tomorrowIso
@@ -176,9 +211,12 @@ class UniViewModel(
             selectedDayBlocks = selectedDayBlocks,
             weekBlocksByDay = weekBlocksByDay,
             upcomingOneOffBlocks = upcomingOneOffs,
+            selectedNotesViewMode = controls.notesViewMode,
             selectedNotesFilter = controls.notesFilter,
             selectedNotesSubjectId = activeSubjectFilter,
             showCompletedNotes = controls.showCompletedNotes,
+            noteGroups = repo.noteGroups,
+            noteGroupsById = repo.noteGroups.associateBy { it.id },
             quickItems = repo.quickItems,
             filteredQuickItems = filteredQuickItems,
             completedQuickItemsCount = repo.quickItems.count { it.isCompleted },
@@ -215,15 +253,50 @@ class UniViewModel(
 
     fun toggleBackpackItem(item: BackpackItem) {
         viewModelScope.launch {
-            if (item.quickItemId != null) {
-                repository.setQuickItemCompleted(item.quickItemId, !item.isChecked)
-            } else {
-                repository.setKitItemChecked(
-                    checkKey = item.key,
-                    dateIso = _currentDate.value.iso,
-                    isChecked = !item.isChecked
-                )
+            when {
+                item.customBackpackItemId != null -> {
+                    repository.setCustomBackpackItemChecked(item.customBackpackItemId, !item.isChecked)
+                }
+                item.quickItemId != null -> {
+                    repository.setQuickItemCompleted(item.quickItemId, !item.isChecked)
+                }
+                else -> {
+                    repository.setKitItemChecked(
+                        checkKey = item.key,
+                        dateIso = _currentDate.value.iso,
+                        isChecked = !item.isChecked
+                    )
+                }
             }
+        }
+    }
+
+    fun addCustomBackpackItem(
+        label: String,
+        linkedBlockId: Long?,
+        linkedSubjectName: String?,
+        actionTag: ActionTag
+    ) {
+        val clean = label.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repository.addCustomBackpackItem(
+                CustomBackpackItem(
+                    label = clean,
+                    dateIso = _currentDate.value.iso,
+                    linkedBlockId = linkedBlockId,
+                    linkedSubjectName = linkedSubjectName,
+                    actionTag = actionTag,
+                    isChecked = false,
+                    createdAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteCustomBackpackItem(id: Long) {
+        viewModelScope.launch {
+            repository.deleteCustomBackpackItem(id)
         }
     }
 
@@ -241,6 +314,10 @@ class UniViewModel(
         _selectedDayOfWeek.value = dayOfWeek.coerceIn(1, 7)
     }
 
+    fun setNotesViewMode(mode: NotesViewMode) {
+        _notesViewMode.value = mode
+    }
+
     fun selectNotesFilter(filter: NotesFilter) {
         _notesFilter.value = filter
     }
@@ -251,6 +328,38 @@ class UniViewModel(
 
     fun toggleShowCompletedNotes() {
         _showCompletedNotes.value = !_showCompletedNotes.value
+    }
+
+    fun saveNoteGroup(group: NoteGroup, onSaved: ((Long) -> Unit)? = null) {
+        viewModelScope.launch {
+            val id = repository.saveNoteGroup(group)
+            onSaved?.invoke(id)
+        }
+    }
+
+    fun deleteNoteGroup(groupId: Long, deleteItems: Boolean, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteNoteGroup(groupId, deleteItems)
+            onComplete()
+        }
+    }
+
+    fun saveBatchPhotosToGroup(
+        groupId: Long?,
+        subjectId: Long?,
+        actionTag: ActionTag = ActionTag.REVIEW,
+        storedFiles: List<StoredFileResult>,
+        onComplete: ((Int) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val savedCount = repository.saveBatchPhotosToGroup(
+                groupId = groupId,
+                subjectId = subjectId,
+                actionTag = actionTag,
+                storedFiles = storedFiles
+            )
+            onComplete?.invoke(savedCount)
+        }
     }
 
     fun saveSubject(subject: Subject) {
@@ -383,6 +492,7 @@ class UniViewModel(
         todayBlocks: List<ScheduleBlock>,
         subjectsById: Map<Long, Subject>,
         kitChecks: Map<String, Boolean>,
+        customItems: List<CustomBackpackItem>,
         quickItems: List<QuickItem>,
         currentTodayIso: String,
         tomorrowIso: String
@@ -435,6 +545,23 @@ class UniViewModel(
                     actionTag = item.actionTag,
                     isChecked = item.isCompleted,
                     quickItemId = item.id
+                )
+            }
+
+        // 3. Individual "Solo hoy" custom backpack items for currentTodayIso only
+        customItems
+            .filter { it.dateIso == currentTodayIso }
+            .forEach { custom ->
+                result += BackpackItem(
+                    key = "custom_${custom.id}",
+                    label = custom.label,
+                    subjectName = null,
+                    subtitle = custom.linkedSubjectName?.takeIf { it.isNotBlank() }?.let { "Para $it" },
+                    actionTag = custom.actionTag,
+                    isChecked = custom.isChecked,
+                    quickItemId = null,
+                    customBackpackItemId = custom.id,
+                    isOnlyToday = true
                 )
             }
 

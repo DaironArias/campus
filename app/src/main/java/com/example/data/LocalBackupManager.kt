@@ -32,8 +32,10 @@ class LocalBackupManager(
         runCatching {
             val subjects = database.subjectDao().getAllOnce()
             val blocks = database.scheduleBlockDao().getAllOnce()
+            val noteGroups = database.noteGroupDao().getAllOnce()
             val quickItems = database.quickItemDao().getAllOnce()
             val reminders = database.reminderDao().getAllOnce()
+            val customBackpackItems = database.customBackpackItemDao().getAllOnce()
 
             val root = JSONObject().apply {
                 put("app", "Campus")
@@ -47,6 +49,11 @@ class LocalBackupManager(
                             put("name", s.name)
                             put("colorHex", s.colorHex)
                             put("room", s.room)
+                            put("courseCode", s.courseCode)
+                            put("groupLabel", s.groupLabel)
+                            put("professorName", s.professorName)
+                            put("professorContact", s.professorContact)
+                            put("credits", s.credits)
                             put("kitItems", JSONArray().apply {
                                 s.kitItems.forEach { put(it) }
                             })
@@ -71,11 +78,24 @@ class LocalBackupManager(
                     }
                 })
 
+                put("noteGroups", JSONArray().apply {
+                    noteGroups.forEach { g ->
+                        put(JSONObject().apply {
+                            put("id", g.id)
+                            put("title", g.title)
+                            put("subjectId", g.subjectId ?: JSONObject.NULL)
+                            put("sessionDateIso", g.sessionDateIso)
+                            put("createdAtMillis", g.createdAtMillis)
+                        })
+                    }
+                })
+
                 put("quickItems", JSONArray().apply {
                     quickItems.forEach { q ->
                         put(JSONObject().apply {
                             put("id", q.id)
                             put("subjectId", q.subjectId ?: JSONObject.NULL)
+                            put("groupId", q.groupId ?: JSONObject.NULL)
                             put("type", q.type.name)
                             put("title", q.title)
                             put("actionTag", q.actionTag.name)
@@ -105,6 +125,21 @@ class LocalBackupManager(
                             put("isRecurringWeekly", r.isRecurringWeekly)
                             put("dayOfWeek", r.dayOfWeek ?: JSONObject.NULL)
                             put("minutesOfDay", r.minutesOfDay ?: JSONObject.NULL)
+                        })
+                    }
+                })
+
+                put("customBackpackItems", JSONArray().apply {
+                    customBackpackItems.forEach { item ->
+                        put(JSONObject().apply {
+                            put("id", item.id)
+                            put("label", item.label)
+                            put("dateIso", item.dateIso)
+                            put("linkedBlockId", item.linkedBlockId ?: JSONObject.NULL)
+                            put("linkedSubjectName", item.linkedSubjectName ?: JSONObject.NULL)
+                            put("actionTag", item.actionTag.name)
+                            put("isChecked", item.isChecked)
+                            put("createdAtMillis", item.createdAtMillis)
                         })
                     }
                 })
@@ -139,13 +174,13 @@ class LocalBackupManager(
 
             val subjectsArr = root.optJSONArray("subjects") ?: JSONArray()
             val blocksArr = root.optJSONArray("scheduleBlocks") ?: JSONArray()
+            val noteGroupsArr = root.optJSONArray("noteGroups") ?: JSONArray()
             val quickItemsArr = root.optJSONArray("quickItems") ?: JSONArray()
             val remindersArr = root.optJSONArray("reminders") ?: JSONArray()
+            val customBackpackArr = root.optJSONArray("customBackpackItems") ?: JSONArray()
 
-            // Cancel existing alarms BEFORE wiping database
-            database.reminderDao().getAllOnce().forEach { existing ->
-                reminderScheduler.cancel(existing.nativeNotificationId)
-            }
+            // Capture old notification IDs before transaction; cancel ONLY after transaction commits.
+            val oldNotificationIds = database.reminderDao().getAllOnce().map { it.nativeNotificationId }
 
             val now = System.currentTimeMillis()
             val remindersToSchedule = mutableListOf<Reminder>()
@@ -156,8 +191,10 @@ class LocalBackupManager(
 
             database.withTransaction {
                 database.reminderDao().deleteAll()
+                database.customBackpackItemDao().deleteAll()
                 database.dailyKitCheckDao().deleteAll()
                 database.quickItemDao().deleteAll()
+                database.noteGroupDao().deleteAll()
                 database.scheduleBlockDao().deleteAll()
                 database.subjectDao().deleteAll()
 
@@ -177,7 +214,12 @@ class LocalBackupManager(
                         name = obj.optString("name", "Materia").ifBlank { "Materia" },
                         colorHex = obj.optLong("colorHex", 0xFF6366F1),
                         room = obj.optString("room", ""),
-                        kitItems = kitList
+                        kitItems = kitList,
+                        courseCode = obj.optString("courseCode", ""),
+                        groupLabel = obj.optString("groupLabel", ""),
+                        professorName = obj.optString("professorName", ""),
+                        professorContact = obj.optString("professorContact", ""),
+                        credits = obj.optString("credits", "")
                     )
                     val newId = database.subjectDao().insert(entity)
                     if (oldId > 0L) subjectIdMap[oldId] = newId
@@ -211,17 +253,39 @@ class LocalBackupManager(
                     insertedBlocks++
                 }
 
+                val noteGroupIdMap = mutableMapOf<Long, Long>()
+                for (i in 0 until noteGroupsArr.length()) {
+                    val obj = noteGroupsArr.optJSONObject(i) ?: continue
+                    val oldId = obj.optLong("id", 0L)
+                    val oldSubjectId = obj.optNullableLong("subjectId")
+                    val mappedSubjectId = oldSubjectId?.let { subjectIdMap[it] }
+                    val entity = NoteGroupEntity(
+                        id = 0L,
+                        title = obj.optString("title", "Clase").ifBlank { "Clase" },
+                        subjectId = mappedSubjectId,
+                        sessionDateIso = obj.optString("sessionDateIso", "").ifBlank {
+                            com.example.models.DateTimeHelper.todayIso()
+                        },
+                        createdAtMillis = obj.optLong("createdAtMillis", now)
+                    )
+                    val newId = database.noteGroupDao().insert(entity)
+                    if (oldId > 0L) noteGroupIdMap[oldId] = newId
+                }
+
                 val quickItemIdMap = mutableMapOf<Long, Long>()
                 for (i in 0 until quickItemsArr.length()) {
                     val obj = quickItemsArr.optJSONObject(i) ?: continue
                     val oldId = obj.optLong("id", 0L)
                     val oldSubjectId = obj.optNullableLong("subjectId")
                     val mappedSubjectId = oldSubjectId?.let { subjectIdMap[it] }
+                    val oldGroupId = obj.optNullableLong("groupId")
+                    val mappedGroupId = oldGroupId?.let { noteGroupIdMap[it] }
                     val type = enumValueOrDefault(obj.optString("type", ""), QuickItemType.NOTE)
                     val tag = enumValueOrDefault(obj.optString("actionTag", ""), ActionTag.REVIEW)
                     val entity = QuickItemEntity(
                         id = 0L,
                         subjectId = mappedSubjectId,
+                        groupId = mappedGroupId,
                         type = type,
                         title = obj.optString("title", "Apunte").ifBlank { "Apunte" },
                         actionTag = tag,
@@ -287,9 +351,33 @@ class LocalBackupManager(
                     }
                     insertedReminders++
                 }
+
+                for (i in 0 until customBackpackArr.length()) {
+                    val obj = customBackpackArr.optJSONObject(i) ?: continue
+                    val label = obj.optString("label", "").trim()
+                    val dateIso = obj.optString("dateIso", "").trim()
+                    if (label.isEmpty() || dateIso.isEmpty()) continue
+                    val oldBlockId = obj.optNullableLong("linkedBlockId")
+                    val mappedBlockId = oldBlockId?.let { blockIdMap[it] }
+                    val tag = enumValueOrDefault(obj.optString("actionTag", ""), ActionTag.BRING)
+                    val entity = CustomBackpackItemEntity(
+                        id = 0L,
+                        label = label,
+                        dateIso = dateIso,
+                        linkedBlockId = mappedBlockId,
+                        linkedSubjectName = obj.optNullableString("linkedSubjectName"),
+                        actionTag = tag,
+                        isChecked = obj.optBoolean("isChecked", false),
+                        createdAtMillis = obj.optLong("createdAtMillis", now)
+                    )
+                    database.customBackpackItemDao().insert(entity)
+                }
             }
 
-            // Reschedule all active future reminders after transaction commits
+            // Cancel previous alarms ONLY after DB transaction succeeded, then schedule new ones
+            oldNotificationIds.forEach { oldId ->
+                reminderScheduler.cancel(oldId)
+            }
             remindersToSchedule.forEach { reminder ->
                 reminderScheduler.schedule(reminder)
             }
@@ -323,6 +411,6 @@ class LocalBackupManager(
     }
 
     companion object {
-        private const val BACKUP_SCHEMA_VERSION = 1
+        private const val BACKUP_SCHEMA_VERSION = 3
     }
 }

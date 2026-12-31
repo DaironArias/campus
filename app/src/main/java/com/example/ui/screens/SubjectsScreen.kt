@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Backpack
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Room
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -36,21 +37,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.models.DateTimeHelper
+import com.example.models.ScheduleBlock
 import com.example.models.Subject
 import com.example.state.UniUiState
 import com.example.ui.theme.AppBackground
 import com.example.ui.theme.CardBorder
 import com.example.ui.theme.CardSurface
 import com.example.ui.theme.CategoryClass
+import com.example.ui.theme.GlassCard
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -63,6 +69,10 @@ fun SubjectsScreen(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val blocksBySubjectId = remember(uiState.allBlocks) {
+        uiState.allBlocks.filter { it.subjectId != null }.groupBy { it.subjectId!! }
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -75,7 +85,7 @@ fun SubjectsScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = 12.dp,
-                bottom = 96.dp
+                bottom = 108.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -152,6 +162,7 @@ fun SubjectsScreen(
                 ) { subject ->
                     SubjectCard(
                         subject = subject,
+                        linkedBlocks = blocksBySubjectId[subject.id].orEmpty(),
                         onClick = { onSubjectClick(subject) }
                     )
                 }
@@ -164,16 +175,44 @@ fun SubjectsScreen(
 @Composable
 private fun SubjectCard(
     subject: Subject,
+    linkedBlocks: List<ScheduleBlock>,
     onClick: () -> Unit
 ) {
     val accent = Color(subject.colorHex)
-    Surface(
+
+    // Summarize distinct day + room pairs from linked blocks (e.g. "Mar · Salón B-204", "Vie · Lab. 3")
+    val sessionRoomSummaries = remember(linkedBlocks, subject.room) {
+        val recurringEntries = linkedBlocks
+            .filter { it.isRecurring }
+            .sortedWith(compareBy<ScheduleBlock> { it.dayOfWeek }.thenBy { it.startMinutes })
+            .mapNotNull { block ->
+                val room = block.location.trim().ifBlank { subject.room.trim() }
+                if (room.isBlank()) null else {
+                    val dayShort = DateTimeHelper.dayNamesShort.getOrElse((block.dayOfWeek - 1).coerceIn(0, 6)) { "Lun" }
+                    "$dayShort · $room"
+                }
+            }
+            .distinct()
+
+        if (recurringEntries.isNotEmpty()) {
+            recurringEntries
+        } else {
+            val oneOffRooms = linkedBlocks
+                .mapNotNull { it.location.trim().ifBlank { null } }
+                .distinct()
+            when {
+                oneOffRooms.isNotEmpty() -> oneOffRooms
+                subject.room.isNotBlank() -> listOf(subject.room.trim())
+                else -> emptyList()
+            }
+        }
+    }
+
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("subject_card_${subject.id}"),
-        shape = RoundedCornerShape(15.dp),
-        color = CardSurface,
-        border = BorderStroke(1.dp, CardBorder)
+        cornerRadius = 16.dp
     ) {
         Column(
             modifier = Modifier
@@ -193,27 +232,55 @@ private fun SubjectCard(
                         .background(accent)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = subject.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subject.room.isNotBlank()) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = subject.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (subject.courseCode.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(accent.copy(alpha = 0.16f))
+                                    .border(1.dp, accent.copy(alpha = 0.34f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = subject.courseCode,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = accent,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (subject.professorName.isNotBlank()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Room,
+                                imageVector = Icons.Outlined.Person,
                                 contentDescription = null,
                                 tint = TextMuted,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = subject.room,
+                                text = subject.professorName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -224,10 +291,48 @@ private fun SubjectCard(
                 }
                 Icon(
                     imageVector = Icons.Outlined.ChevronRight,
-                    contentDescription = "Editar materia",
+                    contentDescription = "Abrir ficha de materia",
                     tint = TextMuted,
                     modifier = Modifier.size(20.dp)
                 )
+            }
+
+            if (sessionRoomSummaries.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Room,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .size(14.dp)
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        sessionRoomSummaries.forEach { summary ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(AppBackground.copy(alpha = 0.78f))
+                                    .border(1.dp, CardBorder, RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (subject.kitItems.isNotEmpty()) {
@@ -279,12 +384,7 @@ private fun SubjectCard(
 private fun EmptySubjectsCard(
     onAddSubjectClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = CardSurface,
-        border = BorderStroke(1.dp, CardBorder)
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -304,7 +404,7 @@ private fun EmptySubjectsCard(
                 color = TextPrimary
             )
             Text(
-                text = "Crea tus asignaturas con salón y kit pre-clase para llenar automáticamente tu Mochila de hoy.",
+                text = "Crea tus asignaturas con salón, profesor y kit pre-clase para llenar automáticamente tu Mochila de hoy.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )

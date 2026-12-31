@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Room
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +97,8 @@ fun ScheduleBlockSheet(
     existingReminder: Reminder?,
     defaultDayOfWeek: Int,
     subjects: List<Subject>,
+    allBlocks: List<ScheduleBlock> = emptyList(),
+    defaultSubjectId: Long? = null,
     onDismiss: () -> Unit,
     onSave: (
         block: ScheduleBlock,
@@ -109,12 +112,19 @@ fun ScheduleBlockSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = initialBlock != null
+    val defaultSubject = remember(defaultSubjectId, subjects) {
+        defaultSubjectId?.let { id -> subjects.firstOrNull { it.id == id } }
+    }
 
-    var title by remember(initialBlock) { mutableStateOf(initialBlock?.title.orEmpty()) }
+    var title by remember(initialBlock, defaultSubjectId) {
+        mutableStateOf(initialBlock?.title ?: defaultSubject?.name.orEmpty())
+    }
     var category by remember(initialBlock) {
         mutableStateOf(initialBlock?.category ?: ScheduleCategory.CLASS)
     }
-    var selectedSubjectId by remember(initialBlock) { mutableStateOf(initialBlock?.subjectId) }
+    var selectedSubjectId by remember(initialBlock, defaultSubjectId) {
+        mutableStateOf(initialBlock?.subjectId ?: defaultSubjectId)
+    }
     var isRecurring by remember(initialBlock) { mutableStateOf(initialBlock?.isRecurring ?: true) }
     var dayOfWeek by remember(initialBlock) {
         mutableIntStateOf(initialBlock?.dayOfWeek ?: defaultDayOfWeek)
@@ -128,7 +138,9 @@ fun ScheduleBlockSheet(
     var endMinutes by remember(initialBlock) {
         mutableIntStateOf(initialBlock?.endMinutes ?: (9 * 60 + 30))
     }
-    var location by remember(initialBlock) { mutableStateOf(initialBlock?.location.orEmpty()) }
+    var location by remember(initialBlock, defaultSubjectId) {
+        mutableStateOf(initialBlock?.location ?: defaultSubject?.room.orEmpty())
+    }
 
     val initialPreset = remember(initialBlock, existingReminder) {
         inferPresetFromExisting(initialBlock, existingReminder)
@@ -186,7 +198,7 @@ fun ScheduleBlockSheet(
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary
                 )
-                if (isEditing && initialBlock != null) {
+                if (initialBlock != null) {
                     IconButton(
                         onClick = { showDeleteConfirm = true },
                         modifier = Modifier.testTag("delete_block_button")
@@ -314,18 +326,77 @@ fun ScheduleBlockSheet(
                 shape = RoundedCornerShape(12.dp)
             )
 
-            OutlinedTextField(
-                value = location,
-                onValueChange = { location = it },
-                label = { Text("Salón o lugar (opcional)") },
-                placeholder = { Text("Ej. Salón B-204, Biblioteca") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("block_location_input"),
-                colors = darkTextFieldColors(),
-                shape = RoundedCornerShape(12.dp)
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    label = { Text("Salón / aula de esta sesión") },
+                    placeholder = { Text("Ej. Salón B-204, Lab. Genética 3") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Room,
+                            contentDescription = null,
+                            tint = if (linkedSubject != null) Color(linkedSubject.colorHex) else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("block_location_input"),
+                    colors = darkTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                val suggestedRooms = remember(linkedSubject, allBlocks) {
+                    if (linkedSubject == null) {
+                        emptyList()
+                    } else {
+                        buildList {
+                            if (linkedSubject.room.isNotBlank()) add(linkedSubject.room.trim())
+                            allBlocks
+                                .asSequence()
+                                .filter { it.subjectId == linkedSubject.id }
+                                .map { it.location.trim() }
+                                .filter { it.isNotBlank() }
+                                .forEach { add(it) }
+                        }.distinct()
+                    }
+                }
+
+                if (suggestedRooms.isNotEmpty()) {
+                    val subjectAccent = linkedSubject?.let { Color(it.colorHex) } ?: CategoryClass
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        suggestedRooms.forEach { roomOption ->
+                            val isSelected = location.trim().equals(roomOption, ignoreCase = true)
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (isSelected) subjectAccent.copy(alpha = 0.20f) else AppBackground,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) subjectAccent else CardBorder
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { location = roomOption }
+                                    .testTag("block_room_chip_${roomOption.lowercase()}")
+                            ) {
+                                Text(
+                                    text = roomOption,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isSelected) TextPrimary else TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // Recurring vs One-off toggle
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -584,9 +655,9 @@ fun ScheduleBlockSheet(
                                     color = CategoryClass
                                 )
                             }
-                            if (category == ScheduleCategory.CLASS && !linkedSubject?.kitItems.isNullOrEmpty()) {
+                            if (category == ScheduleCategory.CLASS && linkedSubject != null && linkedSubject.kitItems.isNotEmpty()) {
                                 Text(
-                                    text = "Incluirá kit: Lleva: ${linkedSubject?.kitItems?.joinToString(", ")}",
+                                    text = "Incluirá kit: Lleva: ${linkedSubject.kitItems.joinToString(", ")}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )

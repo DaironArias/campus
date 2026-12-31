@@ -17,6 +17,7 @@ enum class ActionTag(val label: String, val colorHex: Long) {
 data class QuickItem(
     val id: Long = 0L,
     val subjectId: Long? = null,
+    val groupId: Long? = null,
     val type: QuickItemType,
     val title: String,
     val actionTag: ActionTag,

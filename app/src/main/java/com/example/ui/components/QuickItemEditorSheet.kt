@@ -28,11 +28,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -86,6 +88,7 @@ import coil.compose.AsyncImage
 import com.example.data.LocalFileStorage
 import com.example.models.ActionTag
 import com.example.models.DateTimeHelper
+import com.example.models.NoteGroup
 import com.example.models.QuickItem
 import com.example.models.QuickItemType
 import com.example.models.Reminder
@@ -120,7 +123,11 @@ fun QuickItemEditorSheet(
     editingItem: QuickItem?,
     existingReminder: Reminder?,
     subjects: List<Subject>,
+    noteGroups: List<NoteGroup> = emptyList(),
     fileStorage: LocalFileStorage,
+    defaultSubjectId: Long? = null,
+    defaultGroupId: Long? = null,
+    onQuickCreateGroup: ((NoteGroup, (Long) -> Unit) -> Unit)? = null,
     onDeleteTempFiles: (List<String>) -> Unit,
     onDismiss: () -> Unit,
     onSave: (item: QuickItem, reminderEnabled: Boolean, reminderTriggerAtMillis: Long?) -> Unit,
@@ -147,9 +154,13 @@ fun QuickItemEditorSheet(
     var title by rememberSaveable(editingItem?.id, itemType) {
         mutableStateOf(editingItem?.title.orEmpty())
     }
-    var selectedSubjectId by rememberSaveable(editingItem?.id) {
-        mutableStateOf(editingItem?.subjectId)
+    var selectedSubjectId by rememberSaveable(editingItem?.id, defaultSubjectId) {
+        mutableStateOf(editingItem?.subjectId ?: defaultSubjectId)
     }
+    var selectedGroupId by rememberSaveable(editingItem?.id, defaultGroupId) {
+        mutableStateOf(editingItem?.groupId ?: defaultGroupId)
+    }
+    var showCreateGroupDialog by remember { mutableStateOf(false) }
     var actionTagName by rememberSaveable(editingItem?.id, itemType) {
         mutableStateOf(defaultActionTag.name)
     }
@@ -554,6 +565,110 @@ fun QuickItemEditorSheet(
                 }
             }
 
+            // Optional NoteGroup / Class session selector
+            if (noteGroups.isNotEmpty() || onQuickCreateGroup != null) {
+                val relevantGroups = remember(noteGroups, selectedSubjectId, selectedGroupId) {
+                    val base = if (selectedSubjectId != null) {
+                        noteGroups.filter { it.subjectId == selectedSubjectId || it.subjectId == null }
+                    } else {
+                        noteGroups
+                    }
+                    val top = base.take(6)
+                    val currentlySelected = selectedGroupId?.let { id -> noteGroups.firstOrNull { it.id == id } }
+                    if (currentlySelected != null && top.none { it.id == currentlySelected.id }) {
+                        listOf(currentlySelected) + top.take(5)
+                    } else {
+                        top
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Grupo / clase (opcional)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuickDateChip(
+                            label = "Sin grupo",
+                            selected = selectedGroupId == null,
+                            onClick = { selectedGroupId = null },
+                            testTag = "quick_group_none"
+                        )
+                        relevantGroups.forEach { grp ->
+                            val isSelected = selectedGroupId == grp.id
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) CategoryClass.copy(alpha = 0.22f) else AppBackground,
+                                border = BorderStroke(1.dp, if (isSelected) CategoryClass else CardBorder),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        selectedGroupId = grp.id
+                                        if (selectedSubjectId == null && grp.subjectId != null) {
+                                            selectedSubjectId = grp.subjectId
+                                        }
+                                    }
+                                    .testTag("quick_group_${grp.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FolderOpen,
+                                        contentDescription = null,
+                                        tint = if (isSelected) CategoryClass else TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = grp.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = if (isSelected) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        if (onQuickCreateGroup != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = CategoryClass.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, CategoryClass.copy(alpha = 0.42f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { showCreateGroupDialog = true }
+                                    .testTag("quick_group_create_new")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = CategoryClass,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Nuevo grupo",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = CategoryClass
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Optional target date quick chips
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -802,6 +917,7 @@ fun QuickItemEditorSheet(
                             QuickItem(
                                 id = editingItem?.id ?: 0L,
                                 subjectId = selectedSubjectId,
+                                groupId = selectedGroupId,
                                 type = itemType,
                                 title = cleanTitle,
                                 actionTag = actionTag,
@@ -936,6 +1052,25 @@ fun QuickItemEditorSheet(
                 showDeleteConfirm = false
                 cleanupUncommittedFiles(keepPath = null)
                 onDelete(editingItem.id)
+            }
+        )
+    }
+
+    if (showCreateGroupDialog && onQuickCreateGroup != null) {
+        NoteGroupEditorDialog(
+            initialGroup = null,
+            defaultSubjectId = selectedSubjectId,
+            todayIso = todayIso,
+            subjects = subjects,
+            onDismiss = { showCreateGroupDialog = false },
+            onSave = { newGroup ->
+                showCreateGroupDialog = false
+                onQuickCreateGroup(newGroup) { createdId ->
+                    selectedGroupId = createdId
+                    if (newGroup.subjectId != null) {
+                        selectedSubjectId = newGroup.subjectId
+                    }
+                }
             }
         )
     }

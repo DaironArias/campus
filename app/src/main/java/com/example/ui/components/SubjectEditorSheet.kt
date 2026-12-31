@@ -88,6 +88,11 @@ fun SubjectEditorSheet(
     val isEditing = initialSubject != null
 
     var name by remember(initialSubject) { mutableStateOf(initialSubject?.name.orEmpty()) }
+    var courseCode by remember(initialSubject) { mutableStateOf(initialSubject?.courseCode.orEmpty()) }
+    var groupLabel by remember(initialSubject) { mutableStateOf(initialSubject?.groupLabel.orEmpty()) }
+    var professorName by remember(initialSubject) { mutableStateOf(initialSubject?.professorName.orEmpty()) }
+    var professorContact by remember(initialSubject) { mutableStateOf(initialSubject?.professorContact.orEmpty()) }
+    var credits by remember(initialSubject) { mutableStateOf(initialSubject?.credits.orEmpty()) }
     var room by remember(initialSubject) { mutableStateOf(initialSubject?.room.orEmpty()) }
     var selectedColor by remember(initialSubject) {
         mutableLongStateOf(initialSubject?.colorHex ?: SubjectPalette.first())
@@ -134,7 +139,7 @@ fun SubjectEditorSheet(
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary
                 )
-                if (isEditing && initialSubject != null) {
+                if (initialSubject != null) {
                     IconButton(
                         onClick = { showDeleteConfirm = true },
                         modifier = Modifier.testTag("delete_subject_button")
@@ -167,12 +172,85 @@ fun SubjectEditorSheet(
             OutlinedTextField(
                 value = room,
                 onValueChange = { room = it },
-                label = { Text("Salón o laboratorio (opcional)") },
+                label = { Text("Salón habitual (opcional)") },
                 placeholder = { Text("Ej. Salón B-204") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("subject_room_input"),
+                colors = darkTextFieldColors(),
+                shape = RoundedCornerShape(12.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = courseCode,
+                    onValueChange = { courseCode = it },
+                    label = { Text("Código / Número") },
+                    placeholder = { Text("Ej. MAT-201") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("subject_code_input"),
+                    colors = darkTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = groupLabel,
+                    onValueChange = { groupLabel = it },
+                    label = { Text("Grupo") },
+                    placeholder = { Text("Ej. G-02") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("subject_group_input"),
+                    colors = darkTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = professorName,
+                    onValueChange = { professorName = it },
+                    label = { Text("Profesor (opcional)") },
+                    placeholder = { Text("Ej. Dra. M. Torres") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .testTag("subject_professor_input"),
+                    colors = darkTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = credits,
+                    onValueChange = { credits = it },
+                    label = { Text("Créditos") },
+                    placeholder = { Text("Ej. 4") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .testTag("subject_credits_input"),
+                    colors = darkTextFieldColors(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+
+            OutlinedTextField(
+                value = professorContact,
+                onValueChange = { professorContact = it },
+                label = { Text("Contacto del profesor (opcional)") },
+                placeholder = { Text("Ej. mtorres@uni.edu o correo / oficina") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("subject_contact_input"),
                 colors = darkTextFieldColors(),
                 shape = RoundedCornerShape(12.dp)
             )
@@ -400,7 +478,12 @@ fun SubjectEditorSheet(
                                 name = trimmed,
                                 colorHex = selectedColor,
                                 room = room.trim(),
-                                kitItems = kitItems.toList()
+                                kitItems = kitItems.toList(),
+                                courseCode = courseCode.trim(),
+                                groupLabel = groupLabel.trim(),
+                                professorName = professorName.trim(),
+                                professorContact = professorContact.trim(),
+                                credits = credits.trim()
                             )
                         )
                     },

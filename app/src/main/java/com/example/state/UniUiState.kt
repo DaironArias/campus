@@ -3,6 +3,7 @@ package com.example.state
 import com.example.models.ActionTag
 import com.example.models.BackpackItem
 import com.example.models.DateTimeHelper
+import com.example.models.NoteGroup
 import com.example.models.QuickItem
 import com.example.models.Reminder
 import com.example.models.ScheduleBlock
@@ -18,6 +19,11 @@ enum class AppTab(val label: String) {
 enum class ScheduleViewMode(val label: String) {
     DAY("Día"),
     WEEK("Semana")
+}
+
+enum class NotesViewMode(val label: String) {
+    GROUPS("Grupos"),
+    MOSAIC("Mosaico")
 }
 
 enum class NotesFilter(val label: String, val tag: ActionTag?) {
@@ -44,9 +50,12 @@ data class UniUiState(
     val selectedDayBlocks: List<ScheduleBlock> = emptyList(),
     val weekBlocksByDay: Map<Int, List<ScheduleBlock>> = emptyMap(),
     val upcomingOneOffBlocks: List<ScheduleBlock> = emptyList(),
+    val selectedNotesViewMode: NotesViewMode = NotesViewMode.GROUPS,
     val selectedNotesFilter: NotesFilter = NotesFilter.ALL,
     val selectedNotesSubjectId: Long? = null,
     val showCompletedNotes: Boolean = false,
+    val noteGroups: List<NoteGroup> = emptyList(),
+    val noteGroupsById: Map<Long, NoteGroup> = emptyMap(),
     val quickItems: List<QuickItem> = emptyList(),
     val filteredQuickItems: List<QuickItem> = emptyList(),
     val completedQuickItemsCount: Int = 0,

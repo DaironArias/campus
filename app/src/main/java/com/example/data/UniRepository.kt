@@ -2,8 +2,12 @@ package com.example.data
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.example.models.ActionTag
+import com.example.models.CustomBackpackItem
 import com.example.models.DateTimeHelper
+import com.example.models.NoteGroup
 import com.example.models.QuickItem
+import com.example.models.QuickItemType
 import com.example.models.Reminder
 import com.example.models.ReminderChannel
 import com.example.models.ReminderTimeHelper
@@ -30,6 +34,8 @@ class UniRepository(
     private val quickItemDao = database.quickItemDao()
     private val reminderDao = database.reminderDao()
     private val dailyKitCheckDao = database.dailyKitCheckDao()
+    private val customBackpackItemDao = database.customBackpackItemDao()
+    private val noteGroupDao = database.noteGroupDao()
 
     val subjects: Flow<List<Subject>> = subjectDao.observeAll().map { list ->
         list.map { it.toModel() }
@@ -43,6 +49,10 @@ class UniRepository(
         list.map { it.toModel() }
     }
 
+    val noteGroups: Flow<List<NoteGroup>> = noteGroupDao.observeAll().map { list ->
+        list.map { it.toModel() }
+    }
+
     val reminders: Flow<List<Reminder>> = reminderDao.observeAll().map { list ->
         list.map { it.toModel() }
     }
@@ -51,6 +61,24 @@ class UniRepository(
         return dailyKitCheckDao.observeForDate(dateIso).map { rows ->
             rows.associate { it.checkKey to it.isChecked }
         }
+    }
+
+    fun observeCustomBackpackItems(dateIso: String = DateTimeHelper.todayIso()): Flow<List<CustomBackpackItem>> {
+        return customBackpackItemDao.observeForDate(dateIso).map { rows ->
+            rows.map { it.toModel() }
+        }
+    }
+
+    suspend fun addCustomBackpackItem(item: CustomBackpackItem): Long {
+        return customBackpackItemDao.insert(item.toEntity())
+    }
+
+    suspend fun setCustomBackpackItemChecked(id: Long, isChecked: Boolean) {
+        customBackpackItemDao.setChecked(id, isChecked)
+    }
+
+    suspend fun deleteCustomBackpackItem(id: Long) {
+        customBackpackItemDao.deleteById(id)
     }
 
     suspend fun ensureSeededOnce() {
@@ -136,8 +164,10 @@ class UniRepository(
         fileStorage.deleteAllAttachments()
         database.withTransaction {
             reminderDao.deleteAll()
+            customBackpackItemDao.deleteAll()
             dailyKitCheckDao.deleteAll()
             quickItemDao.deleteAll()
+            noteGroupDao.deleteAll()
             blockDao.deleteAll()
             subjectDao.deleteAll()
         }
@@ -334,6 +364,77 @@ class UniRepository(
 
     suspend fun deleteFiles(paths: List<String>) {
         paths.forEach { fileStorage.deleteFileAtPath(it) }
+    }
+
+    suspend fun saveNoteGroup(group: NoteGroup): Long {
+        return if (group.id == 0L) {
+            noteGroupDao.insert(group.toEntity())
+        } else {
+            noteGroupDao.update(group.toEntity())
+            group.id
+        }
+    }
+
+    suspend fun deleteNoteGroup(groupId: Long, deleteItems: Boolean) {
+        if (deleteItems) {
+            val groupItems = quickItemDao.getByGroupId(groupId)
+            val itemIds = groupItems.map { it.id }
+            val alarmIds = if (itemIds.isNotEmpty()) {
+                reminderDao.getByQuickItemIds(itemIds).map { it.nativeNotificationId }
+            } else {
+                emptyList()
+            }
+            val filePaths = groupItems.mapNotNull { it.localFilePath }
+
+            database.withTransaction {
+                quickItemDao.deleteByGroupId(groupId)
+                noteGroupDao.deleteById(groupId)
+            }
+
+            alarmIds.forEach { reminderScheduler.cancel(it) }
+            filePaths.forEach { fileStorage.deleteFileAtPath(it) }
+        } else {
+            database.withTransaction {
+                quickItemDao.clearGroupId(groupId)
+                noteGroupDao.deleteById(groupId)
+            }
+        }
+    }
+
+    suspend fun saveBatchPhotosToGroup(
+        groupId: Long?,
+        subjectId: Long?,
+        actionTag: ActionTag,
+        storedFiles: List<StoredFileResult>
+    ): Int {
+        if (storedFiles.isEmpty()) return 0
+        val existingCount = if (groupId != null) {
+            quickItemDao.getByGroupId(groupId).count { it.type == QuickItemType.PHOTO }
+        } else {
+            0
+        }
+        val baseTime = System.currentTimeMillis()
+        val entities = storedFiles.mapIndexed { index, stored ->
+            QuickItemEntity(
+                id = 0L,
+                subjectId = subjectId,
+                groupId = groupId,
+                type = QuickItemType.PHOTO,
+                title = "Foto ${existingCount + index + 1}",
+                actionTag = actionTag,
+                localFilePath = stored.localFilePath,
+                fileName = stored.fileName,
+                mimeType = stored.mimeType,
+                notes = "",
+                isCompleted = false,
+                dueDateIso = null,
+                createdAtMillis = baseTime + index
+            )
+        }
+        database.withTransaction {
+            quickItemDao.insertAll(entities)
+        }
+        return entities.size
     }
 
     suspend fun saveReminder(reminder: Reminder): Long {

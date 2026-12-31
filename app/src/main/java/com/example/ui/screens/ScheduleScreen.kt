@@ -32,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +72,7 @@ import kotlinx.coroutines.delay
 
 private const val START_HOUR = 6
 private const val END_HOUR = 23
+private val GRID_TOP_OFFSET = 12.dp
 
 private data class PositionedBlock(
     val block: ScheduleBlock,
@@ -256,9 +256,10 @@ private fun SegmentedScheduleToggle(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .height(34.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(CardSurface)
-            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -266,17 +267,17 @@ private fun SegmentedScheduleToggle(
             val selected = mode == selectedMode
             Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(9.dp))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(7.dp))
                     .background(if (selected) CardSurfaceElevated else Color.Transparent)
                     .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .padding(horizontal = 12.dp)
                     .testTag("schedule_mode_${mode.name.lowercase()}"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = mode.label,
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = if (selected) TextPrimary else TextSecondary
@@ -358,7 +359,7 @@ private fun DayTimelineContent(
 ) {
     val hourHeight: Dp = 64.dp
     val totalHours = END_HOUR - START_HOUR + 1
-    val totalGridHeight = hourHeight * totalHours
+    val totalGridHeight = hourHeight * totalHours + GRID_TOP_OFFSET * 2
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
 
@@ -383,39 +384,38 @@ private fun DayTimelineContent(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(scrollState)
-            .padding(bottom = 96.dp)
+            .padding(bottom = 108.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(totalGridHeight)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp)
         ) {
-            // Hour grid lines & labels
+            // Hour grid lines & labels aligned identically at lineY
             for (h in START_HOUR..END_HOUR) {
-                val yOffset = hourHeight * (h - START_HOUR)
-                Row(
+                val lineY = GRID_TOP_OFFSET + hourHeight * (h - START_HOUR)
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = yOffset),
-                    verticalAlignment = Alignment.Top
+                        .offset(y = lineY - 7.dp)
+                        .width(46.dp)
+                        .height(14.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
                         text = DateTimeHelper.formatMinutes(h * 60),
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                        modifier = Modifier
-                            .width(46.dp)
-                            .padding(top = 0.dp)
-                    )
-                    HorizontalDivider(
-                        color = DividerSubtle,
-                        thickness = 1.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(top = 6.dp)
+                        color = TextMuted
                     )
                 }
+                HorizontalDivider(
+                    color = DividerSubtle,
+                    thickness = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 52.dp)
+                        .offset(y = lineY)
+                )
             }
 
             // Scheduled blocks positioned by time with proportional columns for overlaps
@@ -427,9 +427,9 @@ private fun DayTimelineContent(
                 positionedBlocks.forEach { pos ->
                     val block = pos.block
                     val startOffsetMinutes = (block.startMinutes - START_HOUR * 60).coerceAtLeast(0)
-                    val durationMinutes = (block.endMinutes - block.startMinutes).coerceAtLeast(35)
-                    val topDp = hourHeight * (startOffsetMinutes / 60f) + 6.dp
-                    val heightDp = (hourHeight * (durationMinutes / 60f)).coerceAtLeast(48.dp)
+                    val durationMinutes = (block.endMinutes - block.startMinutes).coerceAtLeast(30)
+                    val topDp = GRID_TOP_OFFSET + hourHeight * (startOffsetMinutes / 60f) + 1.dp
+                    val heightDp = (hourHeight * (durationMinutes / 60f) - 2.dp).coerceAtLeast(36.dp)
                     val subject = block.subjectId?.let { subjectsById[it] }
 
                     val gap = if (pos.totalColumns > 1) 4.dp else 0.dp
@@ -455,11 +455,11 @@ private fun DayTimelineContent(
             val maxGridMinutes = END_HOUR * 60 + 59
             if (isTodaySelected && currentMinutes in minGridMinutes..maxGridMinutes) {
                 val nowOffsetMinutes = currentMinutes - minGridMinutes
-                val nowY = hourHeight * (nowOffsetMinutes / 60f) + 6.dp
+                val nowY = GRID_TOP_OFFSET + hourHeight * (nowOffsetMinutes / 60f)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 44.dp)
+                        .padding(start = 48.dp)
                         .offset(y = nowY - 4.dp)
                         .testTag("schedule_now_indicator"),
                     verticalAlignment = Alignment.CenterVertically
@@ -633,7 +633,7 @@ private fun WeekGridContent(
 ) {
     val hourHeight: Dp = 46.dp
     val totalHours = END_HOUR - START_HOUR + 1
-    val gridHeight = hourHeight * totalHours
+    val gridHeight = hourHeight * totalHours + GRID_TOP_OFFSET * 2
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
 
@@ -688,40 +688,40 @@ private fun WeekGridContent(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
-                .padding(bottom = 96.dp)
+                .padding(bottom = 108.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(gridHeight)
-                    .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(end = 8.dp)
             ) {
-                // Horizontal hour lines & gutter
+                // Horizontal hour lines & gutter aligned identically at lineY
                 for (h in START_HOUR..END_HOUR) {
-                    val yOffset = hourHeight * (h - START_HOUR)
-                    Row(
+                    val lineY = GRID_TOP_OFFSET + hourHeight * (h - START_HOUR)
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .offset(y = yOffset),
-                        verticalAlignment = Alignment.Top
+                            .offset(y = lineY - 7.dp)
+                            .width(36.dp)
+                            .height(14.dp)
+                            .padding(end = 6.dp),
+                        contentAlignment = Alignment.CenterEnd
                     ) {
                         Text(
                             text = String.format("%02d", h),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = TextMuted,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier
-                                .width(36.dp)
-                                .padding(end = 6.dp)
-                        )
-                        HorizontalDivider(
-                            color = DividerSubtle.copy(alpha = 0.7f),
-                            thickness = 1.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(top = 6.dp)
+                            textAlign = TextAlign.End
                         )
                     }
+                    HorizontalDivider(
+                        color = DividerSubtle.copy(alpha = 0.7f),
+                        thickness = 1.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 42.dp)
+                            .offset(y = lineY)
+                    )
                 }
 
                 // 7 columns for Mon..Sun
@@ -743,9 +743,9 @@ private fun WeekGridContent(
                         ) {
                             dayBlocks.forEach { block ->
                                 val startOffset = (block.startMinutes - START_HOUR * 60).coerceAtLeast(0)
-                                val duration = (block.endMinutes - block.startMinutes).coerceAtLeast(40)
-                                val topDp = hourHeight * (startOffset / 60f) + 6.dp
-                                val heightDp = (hourHeight * (duration / 60f)).coerceAtLeast(28.dp)
+                                val duration = (block.endMinutes - block.startMinutes).coerceAtLeast(30)
+                                val topDp = GRID_TOP_OFFSET + hourHeight * (startOffset / 60f) + 1.dp
+                                val heightDp = (hourHeight * (duration / 60f) - 2.dp).coerceAtLeast(24.dp)
                                 val accent = Color(block.category.colorHex)
                                 val fill = accent.copy(alpha = 0.34f).compositeOver(CardSurface)
 
